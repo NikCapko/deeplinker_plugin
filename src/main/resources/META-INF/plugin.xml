@@ -1,0 +1,32 @@
+<idea-plugin>
+    <id>com.nikcapko.deeplinker</id>
+
+    <name>Deeplinker</name>
+
+    <vendor>NikCapko</vendor>
+
+    <description><![CDATA[
+        Запуск Android deeplink'ов через ADB прямо из IDE: выбор устройства,
+        история запусков, избранное с папками.
+    ]]></description>
+
+    <idea-version since-build="253.*"/>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow
+                id="Deeplinker"
+                anchor="bottom"
+                icon="/icons/deeplinker.svg"
+                factoryClass="com.nikcapko.deeplinker.ui.DeeplinkerToolWindowFactory"/>
+
+        <applicationConfigurable
+                id="deeplinker.settings"
+                displayName="Deeplinker"
+                parentId="tools"
+                instance="com.nikcapko.deeplinker.settings.DeeplinkerConfigurable"/>
+
+        <notificationGroup id="Deeplinker" displayType="BALLOON"/>
+    </extensions>
+</idea-plugin>
