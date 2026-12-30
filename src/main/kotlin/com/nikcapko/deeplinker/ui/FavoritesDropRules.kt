@@ -13,9 +13,9 @@ internal data class FavoritesDropTarget(
 
 /**
  * Правила перетаскивания в избранном:
- * папки живут только в корне и не вкладываются друг в друга,
- * ссылки можно переставлять в корне и переносить в папки,
- * в корне папки всегда остаются выше ссылок.
+ * папки можно переставлять и вкладывать в другие папки (но не в себя и не внутрь своих потомков),
+ * ссылки можно переставлять и переносить в папки,
+ * внутри любой папки папки всегда остаются выше ссылок.
  */
 internal object FavoritesDropRules {
 
@@ -39,7 +39,6 @@ internal object FavoritesDropRules {
             val target = dropPath?.lastPathComponent as? DefaultMutableTreeNode ?: root
             when (target.userObject) {
                 is FavoriteFolder -> {
-                    if (sourceIsFolder) return null
                     parent = target
                     requestedIndex = target.childCount
                 }
@@ -54,7 +53,6 @@ internal object FavoritesDropRules {
             }
         }
 
-        if (sourceIsFolder && parent !== root) return null
         if (parent.userObject is FavoriteLink) return null
         if (source === parent || source.isNodeDescendant(parent)) return null
 
@@ -66,18 +64,16 @@ internal object FavoritesDropRules {
         index = index.coerceIn(0, remainingCount)
         if (sameParent && index == oldIndex) return null
 
-        if (parent === root) {
-            val folderCount = (0 until parent.childCount)
-                .map { parent.getChildAt(it) as DefaultMutableTreeNode }
-                .filter { it !== source }
-                .count { it.userObject is FavoriteFolder }
-            index = if (sourceIsFolder) {
-                index.coerceIn(0, folderCount)
-            } else {
-                index.coerceIn(folderCount, remainingCount)
-            }
-            if (sameParent && index == oldIndex) return null
+        val folderCount = (0 until parent.childCount)
+            .map { parent.getChildAt(it) as DefaultMutableTreeNode }
+            .filter { it !== source }
+            .count { it.userObject is FavoriteFolder }
+        index = if (sourceIsFolder) {
+            index.coerceIn(0, folderCount)
+        } else {
+            index.coerceIn(folderCount, remainingCount)
         }
+        if (sameParent && index == oldIndex) return null
 
         return FavoritesDropTarget(parent, index)
     }

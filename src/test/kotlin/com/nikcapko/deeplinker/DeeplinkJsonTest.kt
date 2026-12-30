@@ -33,7 +33,7 @@ class DeeplinkJsonTest {
     }
 
     @Test
-    fun `v2 folders keep only valid links and expanded state`() {
+    fun `v2 folders keep valid links, nested folders and expanded state`() {
         val data = DeeplinkJson.decode(
             """
             {
@@ -65,6 +65,7 @@ class DeeplinkJsonTest {
             listOf(
                 FavoriteLink("Профиль", "app://profile"),
                 FavoriteLink("app://empty-name", "app://empty-name"),
+                FavoriteFolder("вложенная"),
             ),
             folder.children,
         )

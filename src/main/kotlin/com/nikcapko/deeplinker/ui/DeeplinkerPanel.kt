@@ -552,7 +552,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
             val children = mutableListOf<FavoriteNode>()
             for (index in 0 until node.childCount) {
                 val child = node.getChildAt(index) as DefaultMutableTreeNode
-                (child.userObject as? FavoriteLink)?.let { children.add(it.copy()) }
+                (child.userObject as? FavoriteNode)?.let { children.add(toFavorite(child)) }
             }
             val expanded = favoritesTree.isExpanded(TreePath(node.path)) || node.childCount == 0
             value.copy(expanded = expanded, children = children)

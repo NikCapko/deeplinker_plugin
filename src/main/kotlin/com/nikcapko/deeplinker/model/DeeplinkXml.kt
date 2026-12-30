@@ -192,8 +192,8 @@ object DeeplinkXml {
                 else -> true
             }
             val children = mutableListOf<FavoriteNode>()
-            element.childElements("link").forEach { linkElement ->
-                parseLink(linkElement)?.let { children.add(it) }
+            element.childElements().forEach { childElement ->
+                parseNode(childElement)?.let { children.add(it) }
             }
             FavoriteFolder(name, expanded, children)
         }

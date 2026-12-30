@@ -53,7 +53,7 @@ class FavoritesDropRulesTest {
     }
 
     @Test
-    fun `folders reorder only in root and cannot be dropped into folder`() {
+    fun `folders reorder in root and can be dropped into folder`() {
         val root = root()
         val first = folder("Первая").also { root.add(it) }
         val second = folder("Вторая").also { root.add(it) }
@@ -74,7 +74,8 @@ class FavoritesDropRulesTest {
             dropPath = TreePath(second.path),
             childIndex = -1,
         )
-        assertNull(intoFolder)
+        assertEquals(second, intoFolder?.parent)
+        assertEquals(0, intoFolder?.index)
 
         val ontoLink = FavoritesDropRules.resolve(
             source = first,
@@ -83,6 +84,50 @@ class FavoritesDropRulesTest {
             childIndex = -1,
         )
         assertNull(ontoLink)
+    }
+
+    @Test
+    fun `folders inside folder stay above links`() {
+        val root = root()
+        val parent = folder("Родитель").also { root.add(it) }
+        val childFolder = folder("Дочерняя").also { parent.add(it) }
+        val parentLink = link("Ссылка").also { parent.add(it) }
+        val other = folder("Другая").also { root.add(it) }
+
+        val target = FavoritesDropRules.resolve(
+            source = other,
+            root = root,
+            dropPath = TreePath(parent.path),
+            childIndex = 2,
+        )
+
+        assertEquals(parent, target?.parent)
+        assertEquals(1, target?.index)
+        assertEquals(childFolder, parent.getChildAt(0) as DefaultMutableTreeNode)
+        assertEquals(parentLink, parent.getChildAt(1) as DefaultMutableTreeNode)
+    }
+
+    @Test
+    fun `folder cannot be dropped into itself or its descendant`() {
+        val root = root()
+        val parent = folder("Родитель").also { root.add(it) }
+        val child = folder("Дочерняя").also { parent.add(it) }
+
+        val intoSelf = FavoritesDropRules.resolve(
+            source = parent,
+            root = root,
+            dropPath = TreePath(parent.path),
+            childIndex = -1,
+        )
+        assertNull(intoSelf)
+
+        val intoDescendant = FavoritesDropRules.resolve(
+            source = parent,
+            root = root,
+            dropPath = TreePath(child.path),
+            childIndex = -1,
+        )
+        assertNull(intoDescendant)
     }
 
     @Test

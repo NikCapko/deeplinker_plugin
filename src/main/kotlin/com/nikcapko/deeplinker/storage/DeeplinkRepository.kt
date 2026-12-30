@@ -95,9 +95,34 @@ class DeeplinkRepository private constructor(
         }
         collectLinks(data.favorites)
 
-        val existingFolders = data.favorites.filterIsInstance<FavoriteFolder>().associateBy { it.name }.toMutableMap()
         var addedLinks = 0
         var addedFolders = 0
+
+        fun mergeFolder(targetChildren: MutableList<FavoriteNode>, node: FavoriteFolder): FavoriteFolder {
+            val existing = targetChildren.filterIsInstance<FavoriteFolder>().firstOrNull { it.name == node.name }
+            val folder = if (existing == null) {
+                FavoriteFolder(node.name, node.expanded).also {
+                    insertFolder(targetChildren, it)
+                    addedFolders++
+                }
+            } else {
+                existing
+            }
+            node.children.forEach { child ->
+                when (child) {
+                    is FavoriteLink -> {
+                        val key = child.name to child.deeplink
+                        if (existingLinks.add(key)) {
+                            folder.children.add(child)
+                            addedLinks++
+                        }
+                    }
+
+                    is FavoriteFolder -> mergeFolder(folder.children, child)
+                }
+            }
+            return folder
+        }
 
         imported.favorites.forEach { node ->
             when (node) {
@@ -109,25 +134,7 @@ class DeeplinkRepository private constructor(
                     }
                 }
 
-                is FavoriteFolder -> {
-                    val existing = existingFolders[node.name]
-                    val folder = if (existing == null) {
-                        FavoriteFolder(node.name, node.expanded).also {
-                            insertFolder(it)
-                            existingFolders[node.name] = it
-                            addedFolders++
-                        }
-                    } else {
-                        existing
-                    }
-                    node.children.filterIsInstance<FavoriteLink>().forEach { link ->
-                        val key = link.name to link.deeplink
-                        if (existingLinks.add(key)) {
-                            folder.children.add(link)
-                            addedLinks++
-                        }
-                    }
-                }
+                is FavoriteFolder -> mergeFolder(data.favorites, node)
             }
         }
 
@@ -143,12 +150,12 @@ class DeeplinkRepository private constructor(
         return ImportResult(addedLinks, addedFolders, addedHistory)
     }
 
-    private fun insertFolder(folder: FavoriteFolder) {
-        val lastFolderIndex = data.favorites.indexOfLast { it is FavoriteFolder }
+    private fun insertFolder(targetChildren: MutableList<FavoriteNode>, folder: FavoriteFolder) {
+        val lastFolderIndex = targetChildren.indexOfLast { it is FavoriteFolder }
         if (lastFolderIndex >= 0) {
-            data.favorites.add(lastFolderIndex + 1, folder)
+            targetChildren.add(lastFolderIndex + 1, folder)
         } else {
-            data.favorites.add(0, folder)
+            targetChildren.add(0, folder)
         }
     }
 

@@ -75,8 +75,7 @@ object DeeplinkJson {
                 }
                 val children = mutableListOf<FavoriteNode>()
                 obj.getAsJsonArray("children")?.forEach { childElement ->
-                    val link = parseNode(childElement) as? FavoriteLink ?: return@forEach
-                    children.add(link)
+                    parseNode(childElement)?.let { children.add(it) }
                 }
                 FavoriteFolder(name, expanded, children)
             }

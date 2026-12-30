@@ -132,6 +132,7 @@ class DeeplinkXmlTest {
             listOf(
                 FavoriteLink("Профиль", "app://profile"),
                 FavoriteLink("app://no-name", "app://no-name"),
+                FavoriteFolder("вложенная"),
             ),
             work.children,
         )
