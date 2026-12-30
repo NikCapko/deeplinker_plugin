@@ -12,6 +12,8 @@ import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.fields.ExtendableTextComponent
+import com.intellij.ui.components.fields.ExtendableTextField
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.IconUtil
 import com.intellij.util.ui.JBUI
@@ -61,7 +63,12 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
 
     private val deviceCombo = JComboBox<AdbDevice>()
     private val refreshButton = JButton("Обновить")
-    private val deeplinkField = JBTextField()
+    private val deeplinkField = ExtendableTextField()
+    private val clearDeeplinkExtension = ExtendableTextComponent.Extension.create(
+        AllIcons.Actions.Close,
+        AllIcons.Actions.CloseHovered,
+        "Очистить deeplink",
+    ) { deeplinkField.text = "" }
     private val builderButton = JButton(AllIcons.General.GearPlain).apply {
         toolTipText = "Параметры ссылки"
     }
@@ -101,6 +108,14 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     private val favoritesRoot = DefaultMutableTreeNode("Избранное")
     private val favoritesModel = DefaultTreeModel(favoritesRoot)
     private val favoritesTree = Tree(favoritesModel)
+    private val favoritesSearchField = ExtendableTextField().apply {
+        emptyText.setText("Поиск по избранному")
+    }
+    private val clearSearchExtension = ExtendableTextComponent.Extension.create(
+        AllIcons.Actions.Close,
+        AllIcons.Actions.CloseHovered,
+        "Очистить поиск",
+    ) { favoritesSearchField.text = "" }
     private val newFolderButton = JButton("Новая папка")
     private val renameButton = JButton("Переименовать")
     private val deleteButton = JButton("Удалить")
@@ -108,6 +123,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     private var disposed = false
     private var rebuildingFavorites = false
     private var suppressRepositoryReload = false
+    private var favoritesQuery = ""
 
     private val repositoryListener: () -> Unit = {
         if (!disposed) {
@@ -234,6 +250,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
         }
         val favoritesPanel = JPanel(BorderLayout(0, 8)).apply {
             border = JBUI.Borders.empty(8)
+            add(favoritesSearchField, BorderLayout.NORTH)
             add(JBScrollPane(favoritesTree), BorderLayout.CENTER)
             add(favoritesButtons, BorderLayout.SOUTH)
         }
@@ -279,9 +296,11 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
             updateDeeplinkFromBuilder()
         }
         deeplinkField.document.addDocumentListener(onDocumentChange {
+            updateClearExtension(deeplinkField, clearDeeplinkExtension)
             syncBuilderFromDeeplinkField()
             updateLinkActionState()
         })
+        updateClearExtension(deeplinkField, clearDeeplinkExtension)
         val builderChange = onDocumentChange { updateDeeplinkFromBuilder() }
         builderHostField.document.addDocumentListener(builderChange)
         builderPathField.document.addDocumentListener(builderChange)
@@ -302,14 +321,16 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
             }
         })
 
+        favoritesSearchField.document.addDocumentListener(onDocumentChange {
+            applyFavoritesSearch()
+            updateClearExtension(favoritesSearchField, clearSearchExtension)
+        })
         newFolderButton.addActionListener { createFolder() }
         renameButton.addActionListener { renameSelected() }
         deleteButton.addActionListener { deleteSelected() }
         favoritesTree.addTreeSelectionListener {
-            when (val value = selectedFavoriteNode()?.userObject) {
-                is FavoriteLink -> deeplinkField.text = value.deeplink
-                is FavoriteFolder -> deeplinkField.text = ""
-            }
+            val value = selectedFavoriteNode()?.userObject
+            if (value is FavoriteLink) deeplinkField.text = value.deeplink
             updateButtons()
         }
 
@@ -327,7 +348,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
                         if (e.clickCount >= 2) launch(value.deeplink)
                     }
 
-                    is FavoriteFolder -> if (e.clickCount == 1) deeplinkField.text = ""
+                    is FavoriteFolder -> Unit
                 }
             }
         })
@@ -354,22 +375,46 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
                 deeplinkField.text = value.deeplink
                 launch(value.deeplink)
             }
-            menu.addSeparator()
+            if (!isFavoritesFiltering()) menu.addSeparator()
         }
-        if (value is FavoriteNode) {
-            menu.add("Переименовать").addActionListener { renameSelected() }
-            menu.add("Удалить").addActionListener { deleteSelected() }
-        }
-        if (value == null || value is String) {
-            menu.add("Новая папка").addActionListener { createFolder() }
+        if (!isFavoritesFiltering()) {
+            if (value is FavoriteNode) {
+                menu.add("Переименовать").addActionListener { renameSelected() }
+                menu.add("Удалить").addActionListener { deleteSelected() }
+            }
+            if (value == null || value is String) {
+                menu.add("Новая папка").addActionListener { createFolder() }
+            }
         }
         menu.show(favoritesTree, x, y)
     }
 
     private fun onExpansionChanged(event: TreeExpansionEvent) {
-        if (rebuildingFavorites) return
+        if (rebuildingFavorites || isFavoritesFiltering()) return
         val node = event.path.lastPathComponent as? DefaultMutableTreeNode ?: return
         if (node.userObject is FavoriteFolder) persistFavorites()
+    }
+
+    private fun isFavoritesFiltering(): Boolean = favoritesQuery.isNotEmpty()
+
+    private fun updateClearExtension(field: ExtendableTextField, extension: ExtendableTextComponent.Extension) {
+        val hasText = field.text.isNotEmpty()
+        val visible = extension in field.extensions
+        if (hasText == visible) return
+        if (hasText) {
+            field.addExtension(extension)
+        } else {
+            field.removeExtension(extension)
+        }
+        field.revalidate()
+        field.repaint()
+    }
+
+    private fun applyFavoritesSearch() {
+        val query = favoritesSearchField.text.trim()
+        if (query == favoritesQuery) return
+        favoritesQuery = query
+        rebuildFavorites(repository.getData())
     }
 
     private fun reloadFromRepository() {
@@ -381,16 +426,28 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun rebuildFavorites(data: DeeplinkData) {
+        val filtering = isFavoritesFiltering()
         rebuildingFavorites = true
         try {
             favoritesRoot.removeAllChildren()
-            data.favorites.forEach { node -> favoritesRoot.add(buildTreeNode(node)) }
+            FavoritesFilter.filter(data.favorites, favoritesQuery).forEach { node -> favoritesRoot.add(buildTreeNode(node)) }
             favoritesModel.reload()
-            expandSavedFolders(favoritesRoot)
+            if (filtering) expandAllFolders(favoritesRoot) else expandSavedFolders(favoritesRoot)
         } finally {
             rebuildingFavorites = false
         }
+        favoritesTree.dragEnabled = !filtering
         updateButtons()
+    }
+
+    private fun expandAllFolders(parent: DefaultMutableTreeNode) {
+        for (index in 0 until parent.childCount) {
+            val child = parent.getChildAt(index) as DefaultMutableTreeNode
+            if (child.userObject is FavoriteFolder) {
+                favoritesTree.expandPath(TreePath(child.path))
+                expandAllFolders(child)
+            }
+        }
     }
 
     private fun buildTreeNode(node: FavoriteNode): DefaultMutableTreeNode {
@@ -413,15 +470,17 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun updateButtons() {
+        val filtering = isFavoritesFiltering()
         val selected = selectedFavoriteNode()
-        renameButton.isEnabled = selected != null
-        deleteButton.isEnabled = selected != null
+        newFolderButton.isEnabled = !filtering
+        renameButton.isEnabled = !filtering && selected != null
+        deleteButton.isEnabled = !filtering && selected != null
         clearHistoryButton.isEnabled = historyModel.size() > 0
         updateLinkActionState()
     }
 
     private fun updateLinkActionState() {
-        val link = selectedFavoriteLinkNode()?.userObject as? FavoriteLink
+        val link = if (isFavoritesFiltering()) null else selectedFavoriteLinkNode()?.userObject as? FavoriteLink
         val currentText = deeplinkField.text
         val newDeeplink = currentText.trim()
         val changed = link != null && currentText != link.deeplink
@@ -449,6 +508,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun updateFavoriteLink() {
+        if (isFavoritesFiltering()) return
         val node = selectedFavoriteLinkNode() ?: return
         val link = node.userObject as? FavoriteLink ?: return
         val newDeeplink = deeplinkField.text.trim()
@@ -502,6 +562,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun persistFavorites() {
+        if (isFavoritesFiltering()) return
         suppressRepositoryReload = true
         try {
             repository.replaceFavorites(collectFavorites())
@@ -556,6 +617,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
         }
 
         override fun canImport(support: TransferSupport): Boolean {
+            if (isFavoritesFiltering()) return false
             if (!support.isDrop || !support.isDataFlavorSupported(NODE_FLAVOR)) return false
             val source = draggedNode(support) ?: return false
             val location = support.dropLocation as? JTree.DropLocation ?: return false
@@ -755,6 +817,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
         val name = Messages.showInputDialog(project, "Введите название:", "В избранное", null)
             ?.trim().orEmpty()
         if (name.isEmpty()) return
+        if (isFavoritesFiltering()) favoritesSearchField.text = ""
 
         val treeNode = DefaultMutableTreeNode(FavoriteLink(name, deeplink))
         favoritesModel.insertNodeInto(treeNode, favoritesRoot, favoritesRoot.childCount)
@@ -764,6 +827,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun createFolder() {
+        if (isFavoritesFiltering()) return
         val name = Messages.showInputDialog(project, "Название папки:", "Новая папка", null)
             ?.trim().orEmpty()
         if (name.isEmpty()) return
@@ -783,6 +847,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun renameSelected() {
+        if (isFavoritesFiltering()) return
         val node = selectedFavoriteNode() ?: return
         val value = node.userObject as FavoriteNode
         val newName = Messages.showInputDialog(project, "Новое название:", "Переименовать", null, value.name, null)
@@ -799,6 +864,7 @@ class DeeplinkerPanel(private val project: Project) : JPanel(BorderLayout()), Di
     }
 
     private fun deleteSelected() {
+        if (isFavoritesFiltering()) return
         val node = selectedFavoriteNode() ?: return
         val value = node.userObject as FavoriteNode
         val message = when (value) {
